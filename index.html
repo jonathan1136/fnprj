@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบสอบออนไลน์ (Kiosk Exam System)</title>
+  <style>
+    :root {
+      --primary: #673ab7;
+      --primary-dark: #512da8;
+      --primary-light: #ede7f6;
+      --bg: #f0ebf8;
+      --card: #ffffff;
+      --text: #202124;
+      --muted: #5f6368;
+      --border: #dadce0;
+      --success: #1e8e3e;
+      --danger: #d93025;
+      --warning: #f29900;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 20px 16px 60px; min-height: 100vh; }
+
+    .container { max-width: 760px; margin: 0 auto; }
+
+    /* แถบแจ้งเตือนมุมขวาบน */
+    .toast {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      padding: 14px 20px;
+      border-radius: 8px;
+      color: white;
+      font-weight: 600;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.18);
+      z-index: 1000;
+      display: none;
+    }
+    .toast.error { background: var(--danger); display: block; }
+    .toast.success { background: var(--success); display: block; }
+
+    /* การ์ดสไตล์ Google Forms */
+    .form-card {
+      background: var(--card);
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      padding: 24px 28px;
+      margin-bottom: 16px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    }
+    .form-card.header-card {
+      border-top: 10px solid var(--primary);
+    }
+
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .badge {
+      padding: 6px 14px;
+      border-radius: 16px;
+      font-size: 13px;
+      font-weight: 600;
+      background: #fef7e0;
+      color: #b06000;
+    }
+    .badge.online { background: #e6f4ea; color: var(--success); }
+    .badge.offline { background: #fce8e6; color: var(--danger); }
+
+    h1 { font-size: 26px; font-weight: 600; margin-bottom: 8px; }
+    .subtitle { color: var(--muted); font-size: 15px; line-height: 1.5; }
+
+    /* ฟอร์มกรอกข้อมูลผู้สอบ */
+    .form-group { margin-top: 18px; }
+    label { display: block; font-size: 15px; font-weight: 600; margin-bottom: 8px; }
+    .required-star { color: var(--danger); }
+    input[type="text"] {
+      width: 100%;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 16px;
+      transition: border-color 0.2s;
+    }
+    input[type="text"]:focus { outline: none; border: 2px solid var(--primary); padding: 11px 13px; }
+
+    /* แถบสถานะติดด้านบนตอนทำข้อสอบ */
+    .sticky-exam-bar {
+      position: sticky;
+      top: 10px;
+      z-index: 90;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 6px solid var(--primary);
+      border-radius: 8px;
+      padding: 14px 20px;
+      margin-bottom: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .timer-box {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--primary);
+      background: var(--primary-light);
+      padding: 6px 14px;
+      border-radius: 6px;
+    }
+    .timer-box.urgent { background: #fce8e6; color: var(--danger); }
+
+    /* การ์ดคำถามและตัวเลือก */
+    .question-title { font-size: 17px; font-weight: 600; margin-bottom: 16px; line-height: 1.5; }
+    .choice-item {
+      display: flex;
+      align-items: center;
+      padding: 14px 16px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 10px;
+      cursor: pointer;
+      transition: all 0.15s;
+      font-size: 16px;
+    }
+    .choice-item:hover { background: #f8f9fa; border-color: #bdc1c6; }
+    .choice-item.selected {
+      background: var(--primary-light);
+      border-color: var(--primary);
+      font-weight: 600;
+    }
+    .choice-item input[type="radio"] {
+      width: 20px;
+      height: 20px;
+      margin-right: 14px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    /* ปุ่มกด */
+    .btn {
+      padding: 13px 26px;
+      border: none;
+      border-radius: 6px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary { background: var(--primary); color: white; }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-secondary { background: #e8eaed; color: var(--text); }
+    .btn-full { width: 100%; }
+
+    /* หน้าต่างยืนยันส่งข้อสอบ */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.5);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 999;
+      padding: 16px;
+    }
+    .modal-backdrop.show { display: flex; }
+    .modal-box {
+      background: white;
+      padding: 28px;
+      border-radius: 10px;
+      max-width: 440px;
+      width: 100%;
+    }
+    .modal-actions { display: flex; gap: 12px; margin-top: 24px; justify-content: flex-end; }
+
+    /* กล่องแสดงสถานะหน้าสรุปผล */
+    .score-display {
+      text-align: center;
+      background: var(--primary-light);
+      padding: 28px;
+      border-radius: 10px;
+      margin: 20px 0;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+  <div id="toast" class="toast"></div>
+
+  <!-- หน้าต่างยืนยันการส่งข้อสอบ -->
+  <div id="confirm-modal" class="modal-backdrop">
+    <div class="modal-box">
+      <h2 style="margin-bottom: 10px; font-size: 20px;">ยืนยันการส่งคำตอบ</h2>
+      <p id="unanswered-warning" style="color: var(--danger); font-weight: 600; margin-bottom: 10px;"></p>
+      <p style="color: var(--muted); font-size: 15px;">เมื่อกดยืนยันแล้ว จะไม่สามารถกลับมาแก้ไขคำตอบได้อีก ต้องการส่งข้อสอบเลยหรือไม่?</p>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" onclick="closeConfirmModal()">กลับไปตรวจทาน</button>
+        <button class="btn btn-primary" onclick="submitExam()">ยืนยันส่งข้อสอบ</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="container">
+
+    <!-- ========================================== -->
+    <!-- หน้าจอที่ 1: ลงทะเบียนผู้เข้าสอบก่อนเริ่ม -->
+    <!-- ========================================== -->
+    <div id="screen-login">
+      <div class="form-card header-card">
+        <div class="top-bar">
+          <span style="font-size: 13px; font-weight: 600; color: var(--primary);">KIOSK EXAMINATION SYSTEM</span>
+          <span id="connection-status" class="badge">กำลังโหลดชุดข้อสอบ...</span>
+        </div>
+        <h1 id="exam-title-display">แบบทดสอบวัดผลความรู้</h1>
+        <p class="subtitle" id="exam-info-display">กรุณากรอกรหัสนักศึกษาและชื่อ-นามสกุลให้ถูกต้องก่อนกดเริ่มทำข้อสอบ</p>
+      </div>
+
+      <div class="form-card">
+        <form onsubmit="startExam(event)">
+          <div class="form-group" style="margin-top: 0;">
+            <label for="student-id">รหัสนักศึกษา <span class="required-star">*</span></label>
+            <input
+              type="text"
+              id="student-id"
+              inputmode="numeric"
+              placeholder="เช่น 65002100036-1"
+              oninput="this.value = this.value.replace(/[^0-9-]/g, '')"
+              required
+              autocomplete="off"
+            >
+          </div>
+          <div class="form-group">
+            <label for="student-name">ชื่อ - นามสกุล <span class="required-star">*</span></label>
+            <input
+              type="text"
+              id="student-name"
+              placeholder="เช่น นายสมชาย ใจดี"
+              oninput="this.value = this.value.replace(/[^a-zA-Z\u0E01-\u0E3A\u0E40-\u0E4E\s.]/g, '')"
+              required
+              autocomplete="off"
+            >
+          </div>
+          <div style="margin-top: 24px;">
+            <button type="submit" class="btn btn-primary btn-full" id="start-btn">เริ่มทำข้อสอบ</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- หน้าจอที่ 2: หน้าทำข้อสอบสไตล์ Google Forms -->
+    <!-- ========================================== -->
+    <div id="screen-exam" class="hidden">
+      <div class="sticky-exam-bar">
+        <div>
+          <div style="font-weight: 700; font-size: 15px;" id="sticky-student-info">-</div>
+          <div style="font-size: 13px; color: var(--muted);" id="progress-display">ทำไปแล้ว 0 / 0 ข้อ</div>
+        </div>
+        <div class="timer-box" id="timer-display">เวลา 00:00</div>
+      </div>
+
+      <div id="questions-container"></div>
+
+      <div class="form-card" style="display: flex; justify-content: space-between; align-items: center;">
+        <span style="color: var(--muted); font-size: 14px;">ตรวจสอบคำตอบให้ครบถ้วนก่อนกดส่ง</span>
+        <button type="button" class="btn btn-primary" onclick="openConfirmModal()">ส่งคำตอบ (Submit)</button>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- หน้าจอที่ 3: ยืนยันการส่งข้อสอบ (ไม่แสดงคะแนน) -->
+    <!-- ========================================== -->
+    <div id="screen-result" class="hidden">
+      <div class="form-card header-card">
+        <h1>ส่งข้อสอบเรียบร้อยแล้ว</h1>
+        <p class="subtitle" id="result-student-info" style="margin-top: 6px;">-</p>
+
+        <div class="score-display">
+          <div style="font-size: 22px; font-weight: 700; color: var(--success); margin-bottom: 8px;">
+            บันทึกคำตอบเข้าสู่ระบบสำเร็จ
+          </div>
+          <div style="font-size: 16px; color: var(--text); margin-bottom: 6px;" id="result-summary-text">
+            ระบบได้ส่งคำตอบของท่านไปยังอาจารย์ผู้สอนเรียบร้อยแล้ว
+          </div>
+          <div style="font-size: 14px; color: var(--muted);" id="result-detail">ส่งคำตอบเมื่อ: -</div>
+        </div>
+
+        <p id="auto-reset-countdown" style="text-align: center; color: var(--muted); font-size: 14px; margin-bottom: 14px;">
+          หน้าจอจะกลับสู่หน้าลงทะเบียนอัตโนมัติใน 15 วินาที
+        </p>
+
+        <button type="button" class="btn btn-primary btn-full" onclick="resetKiosk()">
+          เสร็จสิ้น / เตรียมหน้าจอสำหรับผู้เข้าสอบคนถัดไป
+        </button>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- หน้าจอที่ 4: แจ้งเตือนกรณีเคยส่งคำตอบไปแล้ว -->
+    <!-- ========================================== -->
+    <div id="screen-already-submitted" class="hidden">
+      <div class="form-card header-card" style="border-top-color: var(--danger);">
+        <h1 style="color: var(--danger);">ไม่สามารถเข้าทำข้อสอบซ้ำได้</h1>
+        <p class="subtitle" id="blocked-student-info" style="margin-top: 6px;">-</p>
+
+        <div class="score-display" style="background: #fce8e6;">
+          <div style="font-size: 22px; font-weight: 700; color: var(--danger); margin-bottom: 8px;">
+            คุณได้ส่งคำตอบไปแล้ว
+          </div>
+          <div style="font-size: 16px; color: var(--text); margin-bottom: 6px;">
+            ระบบไม่อนุญาตให้ทำแบบทดสอบชุดนี้ซ้ำอีกครั้ง
+          </div>
+          <div style="font-size: 14px; color: var(--muted);" id="blocked-detail">
+            หากมีข้อผิดพลาด กรุณาติดต่ออาจารย์ผู้คุมสอบ
+          </div>
+        </div>
+
+        <p id="blocked-reset-countdown" style="text-align: center; color: var(--muted); font-size: 14px; margin-bottom: 14px;">
+          หน้าจอจะกลับสู่หน้าลงทะเบียนอัตโนมัติใน 10 วินาที
+        </p>
+
+        <button type="button" class="btn btn-secondary btn-full" onclick="resetKiosk()">
+          กลับสู่หน้าหลัก (สำหรับผู้เข้าสอบคนถัดไป)
+        </button>
+      </div>
+    </div>
+
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
