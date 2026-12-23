@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <title>SecureExam Client</title>
+  <style>
+    body { font-family: sans-serif; max-width: 720px; margin: 40px auto; padding: 0 20px; }
+    .card { border: 1px solid #ddd; padding: 20px; border-radius: 8px; margin-bottom: 16px; }
+    input, button, textarea { padding: 10px; margin: 6px 0; font-size: 16px; }
+    input[type="text"], input[type="password"], input:not([type]), textarea { width: 100%; box-sizing: border-box; }
+    button { background: #2563eb; color: white; border: none; border-radius: 6px; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    .hidden { display: none; }
+    .option { display: block; margin: 8px 0; }
+  </style>
+</head>
+<body>
+  <h1>ระบบเข้าห้องสอบ SecureExam</h1>
+
+  <!-- 1. หน้าล็อกอิน -->
+  <div id="loginBox" class="card">
+    <h2>เข้าสู่ระบบเพื่อเริ่มทำข้อสอบ</h2>
+    <input id="identifier" placeholder="รหัสนักศึกษา / อีเมล" />
+    <input id="password" type="password" placeholder="รหัสผ่าน" />
+    <button onclick="login()">เข้าสู่ระบบ</button>
+  </div>
+
+  <!-- 2. หน้าทำข้อสอบ -->
+  <div id="examBox" class="hidden">
+    <h2 id="examTitle"></h2>
+    <p id="deadlineText"></p>
+    <div id="questionsContainer"></div>
+    <button onclick="submitExam()" style="background:#16a34a;">ส่งข้อสอบ</button>
+  </div>
+
+  <script>
+    const API_BASE = 'http://localhost:4000/api/v1'; // เปลี่ยนเป็น URL เซิร์ฟเวอร์ของอาจารย์
+    let token = '';
+    let attemptId = '';
+    let sequence = 0;
+
+    async function login() {
+      const res = await fetch(`${API_BASE}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identifier: document.getElementById('identifier').value.trim(),
+          password: document.getElementById('password').value,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error?.message || 'ล็อกอินไม่สำเร็จ');
+
+      token = data.data?.accessToken || data.accessToken;
+
+      // ข้ามหน้ากรอกรหัส แล้วเข้าห้องสอบรอบล่าสุดที่ OPEN อัตโนมัติทันที
+      await joinExam();
+    }
+
+    async function joinExam() {
+      const res = await fetch(`${API_BASE}/attempts/join`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({}),
+      });
+      const result = await res.json();
+      if (!res.ok) return alert(result.error?.message || 'เข้าห้องสอบไม่สำเร็จ');
+
+      attemptId = result.data.id;
+      document.getElementById('loginBox').classList.add('hidden');
+      await loadPaper();
+    }
+
+    async function loadPaper() {
+      const res = await fetch(`${API_BASE}/attempts/${attemptId}/paper`, {
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      const result = await res.json();
+      if (!res.ok) return alert(result.error?.message || 'โหลดข้อสอบไม่สำเร็จ');
+
+      const { attempt, exam } = result.data;
+      sequence = attempt.lastSequence || 0;
+
+      document.getElementById('examBox').classList.remove('hidden');
+      document.getElementById('examTitle').innerText = exam.title;
+      document.getElementById('deadlineText').innerText = 'หมดเวลา: ' + new Date(attempt.deadlineAt).toLocaleString('th-TH');
+
+      const container = document.getElementById('questionsContainer');
+      container.innerHTML = '';
+
+      exam.questions.forEach((q, idx) => {
+        const div = document.createElement('div');
+        div.className = 'card';
+        const qText = typeof q.content === 'object' ? (q.content?.text || q.content?.prompt || JSON.stringify(q.content)) : (q.content || '');
+        let inputHtml = '';
+
+        if (q.type === 'MULTIPLE_CHOICE' && q.options?.length > 0) {
+          inputHtml = q.options.map(opt => {
+            const optText = typeof opt.content === 'object' ? (opt.content?.text || opt.content?.label || JSON.stringify(opt.content)) : opt.content;
+            return `
+              <label class="option">
+                <input type="radio" name="q_${q.id}" value="${opt.id}" onchange="saveAnswer('${q.id}', { selectedOptionId: '${opt.id}' })" />
+                ${optText}
+              </label>
+            `;
+          }).join('');
+        } else {
+          // ข้อสอบเขียน (SHORT_ANSWER / ESSAY)
+          inputHtml = `
+            <textarea
+              rows="4"
+              placeholder="พิมพ์คำตอบที่นี่..."
+              onblur="saveAnswer('${q.id}', { text: this.value })"
+            ></textarea>
+          `;
+        }
+
+        div.innerHTML = `<strong>ข้อที่ ${idx + 1}:</strong> ${qText}<br/>${inputHtml}`;
+        container.appendChild(div);
+      });
+    }
+
+    async function saveAnswer(questionId, payload) {
+      sequence += 1;
+      const res = await fetch(`${API_BASE}/attempts/${attemptId}/answers/${questionId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          sequence,
+          idempotencyKey: crypto.randomUUID(),
+          payload,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        console.error('บันทึกไม่สำเร็จ:', err);
+      }
+    }
+
+    async function submitExam() {
+      if (!confirm('ยืนยันการส่งข้อสอบ?')) return;
+      const res = await fetch(`${API_BASE}/attempts/${attemptId}/submit`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      const result = await res.json();
+      if (!res.ok) return alert(result.error?.message || 'ส่งข้อสอบไม่สำเร็จ');
+      alert('ส่งข้อสอบเรียบร้อยแล้ว!');
+    }
+  </script>
+</body>
+</html>
